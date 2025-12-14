@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Advanced Trading Simulator</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<style>
+:root{
+  --bg:#020617; --card:#111827; --accent:#38bdf8;
+  --text:#e5e7eb; --muted:#94a3b8; --green:#22c55e; --red:#ef4444;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; padding:24px;
+  font-family:Segoe UI,sans-serif;
+  background:linear-gradient(135deg,#020617,#0f172a);
+  color:var(--text);
+}
+h2{text-align:center;color:var(--accent)}
+.card{
+  background:rgba(17,24,39,.9);
+  padding:20px; margin-bottom:20px;
+  border-radius:16px;
+  box-shadow:0 10px 30px rgba(0,0,0,.4);
+}
+input,select{
+  width:100%; padding:10px; margin:6px 0;
+  border-radius:10px;
+  background:#020617; color:var(--text);
+  border:1px solid #1f2937;
+}
+button{
+  background:linear-gradient(135deg,#38bdf8,#0ea5e9);
+  border:none; padding:8px 16px;
+  border-radius:999px; font-weight:600;
+  cursor:pointer; margin:4px 4px 0 0;
+}
+button:hover{transform:translateY(-2px)}
+canvas{background:#020617;border-radius:12px;padding:10px}
+table{width:100%;font-size:14px;border-collapse:collapse}
+th,td{padding:6px;border-bottom:1px solid #1f2937}
+small{color:var(--muted)}
+.green{color:var(--green)}
+.red{color:var(--red)}
+</style>
+</head>
+
+<body>
+
+<h2>Advanced Trading Simulator</h2>
+
+<!-- AUTH -->
+<div class="card">
+<h3>Login</h3>
+<input id="email" placeholder="Email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Login</button>
+<button onclick="register()">Register</button>
+<button onclick="logout()">Logout</button>
+<p id="userStatus"><small>Not logged in</small></p>
+</div>
+
+<!-- CHART -->
+<div class="card">
+<h3>Market</h3>
+<select id="asset">
+  <option>Stock</option>
+  <option>Crypto</option>
+  <option>Bond</option>
+</select>
+<select id="tf">
+  <option value="50">1D</option>
+  <option value="100">1W</option>
+  <option value="200">1M</option>
+</select>
+<button onclick="loadMarket()">Load</button>
+<canvas id="chart"></canvas>
+</div>
+
+<!-- PORTFOLIO -->
+<div class="card">
+<h3>Portfolio</h3>
+<button onclick="buy()">Buy</button>
+<button onclick="sell()">Sell</button>
+<p>
+Balance: ₹<span id="bal">10000</span><br>
+Trades: <span id="trades">0</span>
+</p>
+</div>
+
+<!-- ANALYTICS -->
+<div class="card">
+<h3>Analytics</h3>
+<p id="analytics"></p>
+</div>
+
+<!-- TRADE HISTORY -->
+<div class="card">
+<h3>Trade History</h3>
+<table>
+<tr><th>Type</th><th>Price</th><th>Time</th></tr>
+<tbody id="history"></tbody>
+</table>
+</div>
+
+<script>
+/******** FIREBASE (Demo Only) ********/
+firebase.initializeApp({
+  apiKey:"AIzaSyDZEdvORnELSgWnonQCnMyfSFd9qeabCys",
+  authDomain:"user-login-app-6815e.firebaseapp.com",
+  databaseURL:"https://user-login-app-6815e-default-rtdb.firebaseio.com"
+});
+const auth=firebase.auth(), db=firebase.database();
+
+/******** AUTH ********/
+function login(){auth.signInWithEmailAndPassword(email.value,password.value)}
+function register(){auth.createUserWithEmailAndPassword(email.value,password.value)}
+function logout(){auth.signOut()}
+auth.onAuthStateChanged(u=>{
+  userStatus.innerText=u?`Logged in: ${u.email}`:"Not logged in";
+  if(u) loadUser(u.uid);
+});
+
+/******** MARKET DATA ********/
+let prices=[], timer;
+function generate(n){
+  prices=[]; let p=100;
+  for(let i=0;i<n;i++){p+=(Math.random()-.5)*4;prices.push(p)}
+}
+function volatility(d){
+  let m=d.reduce((a,b)=>a+b)/d.length;
+  return Math.sqrt(d.reduce((s,x)=>s+(x-m)**2,0)/d.length).toFixed(2);
+}
+
+/******** CHART ********/
+const chartJS=new Chart(chart,{
+  type:"line",
+  data:{labels:[],datasets:[]},
+  options:{plugins:{legend:{labels:{color:"#e5e7eb"}}}}
+});
+
+function loadMarket(){
+  clearInterval(timer);
+  generate(+tf.value);
+  chartJS.data.labels=prices.map((_,i)=>i);
+  chartJS.data.datasets=[
+    {label:asset.value,data:prices,borderColor:"#38bdf8",tension:.4},
+    {label:"MA(5)",data:MA(prices),borderColor:"#22c55e",borderDash:[5,5]}
+  ];
+  chartJS.update();
+  analyticsBox();
+  timer=setInterval(tick,1500);
+}
+
+/******** LIVE UPDATE ********/
+function tick(){
+  let p=prices.at(-1)+(Math.random()-.5)*3;
+  prices.push(p); prices.shift();
+  chartJS.data.datasets[0].data=prices;
+  chartJS.data.datasets[1].data=MA(prices);
+  chartJS.update();
+  analyticsBox();
+}
+
+/******** INDICATORS ********/
+function MA(d,p=5){
+  return d.map((v,i)=>i<p?null:
+    d.slice(i-p,i).reduce((a,b)=>a+b)/p);
+}
+function RSI(d,p=14){
+  let g=0,l=0;
+  for(let i=1;i<=p;i++){
+    let diff=d[i]-d[i-1];
+    diff>0?g+=diff:l-=diff;
+  }
+  let rs=g/l;
+  return (100-(100/(1+rs))).toFixed(2);
+}
+
+/******** TRADING ********/
+let balance=10000, tradesCount=0, initial=10000;
+function price(){return prices.at(-1)}
+
+function trade(type){
+  let p=price();
+  balance += type==="BUY"?-p:p;
+  tradesCount++;
+  addHistory(type,p);
+  update(); save();
+}
+function buy(){if(balance>=price()) trade("BUY")}
+function sell(){trade("SELL")}
+
+/******** UI ********/
+function analyticsBox(){
+  analytics.innerHTML=
+    `RSI: ${RSI(prices)}<br>
+     Trend: ${prices.at(-1)>prices[0]?"Bullish":"Bearish"}<br>
+     Volatility: ${volatility(prices)}<br>
+     ROI: ${(((balance-initial)/initial)*100).toFixed(2)}%`;
+}
+function update(){
+  bal.innerText=balance.toFixed(2);
+  trades.innerText=tradesCount;
+}
+function addHistory(t,p){
+  history.innerHTML=
+    `<tr><td class="${t==="BUY"?"green":"red"}">${t}</td>
+     <td>${p.toFixed(2)}</td>
+     <td>${new Date().toLocaleTimeString()}</td></tr>` + history.innerHTML;
+}
+
+/******** FIREBASE SAVE ********/
+function save(){
+  let u=auth.currentUser;
+  if(u) db.ref("users/"+u.uid).set({balance,tradesCount});
+}
+function loadUser(uid){
+  db.ref("users/"+uid).once("value",s=>{
+    if(s.val()){balance=s.val().balance; tradesCount=s.val().tradesCount}
+    update();
+  });
+}
+</script>
+</body>
+</html>
